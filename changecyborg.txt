@@ -1,0 +1,106 @@
+-- check_and_report.lua (minimal → chỉ ghi workspace/<fileKey>.txt 1 lần, điều kiện Cyborg-V3)
+repeat task.wait() until game:IsLoaded()
+
+local Players            = game:GetService("Players")
+local ReplicatedStorage  = game:GetService("ReplicatedStorage")
+local plr                = Players.LocalPlayer
+local POLL_SEC           = 5
+
+-- ========== Hàm xác định Race Stage (k123) ==========
+local function k123()
+    local race = "Unknown"
+    local data = plr:FindFirstChild("Data")
+    if data and data:FindFirstChild("Race") then
+        race = tostring(data.Race.Value)
+    end
+
+    local ok3, v3 = pcall(function()
+        return ReplicatedStorage.Remotes.CommF_:InvokeServer("Wenlocktoad", "1")
+    end)
+    local ok2, v2 = pcall(function()
+        return ReplicatedStorage.Remotes.CommF_:InvokeServer("Alchemist", "1")
+    end)
+
+    if plr.Character and plr.Character:FindFirstChild("RaceTransformed") then
+        return race .. "-V4"
+    end
+    if ok3 and v3 == -2 then return race .. "-V3" end
+    if ok2 and v2 == -2 then return race .. "-V2" end
+    return race .. "-V1"
+end
+
+-- ĐIỀU KIỆN: Cyborg-V3
+local function isCyborgV3()
+    local ok, res = pcall(k123)
+    if not ok then
+        warn("[ChangeAcc] k123 error:", res)
+        return false
+    end
+    print("[ChangeAcc] k123() =>", res)
+    return res == "Cyborg-V3"
+end
+
+-- ========== Lấy định danh an toàn ==========
+local function get_identity()
+    local uid = 0
+    pcall(function() uid = plr.UserId end)
+    if type(uid) ~= "number" then uid = 0 end
+
+    local uname
+    local ok, v = pcall(function() return plr.Name end)
+    if ok and v and v ~= "" then uname = tostring(v) end
+
+    local fileKey = uname and uname or ("uid_" .. tostring(uid))
+    return uname, uid, fileKey
+end
+
+-- ========== FS helpers (chỉ dùng workspace) ==========
+local function ensure_workspace()
+    if isfolder and not isfolder("workspace") then
+        pcall(makefolder, "workspace")
+    end
+end
+
+local function writefile_safe(path, content)
+    if writefile then
+        local ok, err = pcall(writefile, path, content)
+        return ok, err
+    elseif syn and syn.writefile then
+        local ok, err = pcall(syn.writefile, path, content)
+        return ok, err
+    end
+    return false, "no writefile api"
+end
+
+-- Ghi file duy nhất: workspace/<fileKey>.txt
+local function write_workspace_file(fileKey, uname, uid, stage)
+    ensure_workspace()
+    local path = "workspace/" .. tostring(fileKey) .. ".txt"
+    local body = ("READY\nusername=%s\nuserid=%s\nstage=%s\n")
+        :format(tostring(uname or ""), tostring(uid or 0), tostring(stage or ""))
+
+    local ok, err = writefile_safe(path, body)
+    print("[ChangeAcc] write:", path, "=>", ok, err or "")
+    return ok
+end
+
+-- ========== main loop (ghi 1 lần rồi break) ==========
+while task.wait(POLL_SEC) do
+    local ok, passed = pcall(isCyborgV3)
+    if ok and passed then
+        local uname, uid, fileKey = get_identity()
+        local stage = "Cyborg-V3"
+        print(("[ChangeAcc] đủ điều kiện: %s | uname=%s | uid=%s | fileKey=%s")
+            :format(stage, tostring(uname or ""), tostring(uid), tostring(fileKey)))
+
+        local wrote = write_workspace_file(fileKey, uname, uid, stage)
+        if wrote then
+            print("[ChangeAcc] ✅ ĐÃ GHI: workspace/" .. fileKey .. ".txt")
+        else
+            print("[ChangeAcc] ❌ KHÔNG GHI ĐƯỢC — bật File Permission executor.")
+        end
+        break
+    else
+        print("[ChangeAcc] Chưa đạt điều kiện, sẽ kiểm tra lại…")
+    end
+end
